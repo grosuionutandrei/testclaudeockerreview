@@ -1,0 +1,51 @@
+x-claude-common: &claude-common
+  build: .
+  image: claude-code:local
+  working_dir: /workspace
+  volumes:
+    # The folder this file lives in (E:\claudecodedocker) becomes /workspace.
+    - .:/workspace
+    # Claude config + login survive between runs (shared by both services).
+    - claude-config:/home/node/.claude
+  # Sign-in is interactive (/login with your Claude account) and is saved
+  # in the claude-config volume. No keys or tokens are stored in this file.
+
+services:
+  # Interactive chat in your terminal:
+  #   docker compose -f E:\claudecodedocker\docker-compose.yml run --rm claude
+  # (in the "interactive" profile so "docker compose up" does not start it)
+  claude:
+    <<: *claude-common
+    profiles: ["interactive"]
+    stdin_open: true
+    tty: true
+
+  # Always-running container. Two ways in:
+  #  * scripts:  "docker compose exec" (see ask-claude.ps1)
+  #  * HTTP:     http://localhost:8080  (see server/server.py)
+  # Starts again with Docker Desktop.
+  claude-bg:
+    <<: *claude-common
+    command: ["python3", "/app/server.py"]
+    init: true            # so it stops right away on "docker compose stop"
+    restart: unless-stopped
+    volumes:
+      - .:/workspace
+      - claude-config:/home/node/.claude
+      - ./server:/app:ro
+    ports:
+      # 127.0.0.1 = only this PC can call it, not other machines on your network.
+      - "127.0.0.1:8080:8080"
+    environment:
+      - PYTHONUNBUFFERED=1
+      # Optional: set $env:CLAUDE_API_TOKEN in PowerShell before "up" to require
+      # "Authorization: Bearer <token>". The value is never stored in this file.
+      - CLAUDE_API_TOKEN
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,os; r=urllib.request.Request('http://localhost:8080/health', headers={'Authorization': 'Bearer ' + os.environ.get('CLAUDE_API_TOKEN','')}); urllib.request.urlopen(r, timeout=20)"]
+      interval: 60s
+      timeout: 30s
+      start_period: 10s
+
+volumes:
+  claude-config:
