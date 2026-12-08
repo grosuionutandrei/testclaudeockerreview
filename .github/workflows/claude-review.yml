@@ -1,0 +1,48 @@
+name: Claude review
+
+# Reviews each pull request with Claude Code running in Docker (the claude-bg
+# container on the self-hosted runner's machine) and posts the result as a PR
+# comment. See scripts/claude_review.py.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Never run code from forks on the self-hosted runner; skip drafts.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: self-hosted
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Review the diff with Claude
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CLAUDE_API_URL: ${{ vars.CLAUDE_API_URL || 'http://localhost:8080' }}
+          CLAUDE_API_TOKEN: ${{ secrets.CLAUDE_API_TOKEN }}
+          PYTHONIOENCODING: utf-8
+        shell: python
+        run: |
+          import os, subprocess, sys
+          sys.exit(subprocess.call([
+              sys.executable, "scripts/claude_review.py",
+              "--base", os.environ["BASE_SHA"],
+              "--head", os.environ["HEAD_SHA"],
+          ]))
