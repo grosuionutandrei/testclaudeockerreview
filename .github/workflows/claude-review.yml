@@ -28,6 +28,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # Windows self-hosted runner: skip the temporary HOME/.gitconfig copy.
+          # Deleting it fails with "EBUSY: resource busy or locked" when
+          # antivirus is still scanning it. Not needed: the runner runs as the
+          # same user that owns the work folder.
+          set-safe-directory: false
 
       - name: Review the diff with Claude
         env:
