@@ -9,7 +9,7 @@ name: Claude review
 #                         (/claude-scripts/claude_review.py); not in this repo
 #   CLAUDE_API_URL        http://claude-bg:8080, the Claude container
 #   CLAUDE_API_TOKEN      only if claude-bg was started with a token
-# so this workflow sets none of them.
+# so this workflow sets none of them .
 
 on:
   pull_request:
