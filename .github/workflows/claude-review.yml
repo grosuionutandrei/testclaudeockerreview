@@ -1,11 +1,15 @@
 name: Claude review
 
-# Reviews each pull request with Claude Code running in Docker (the claude-bg
-# container on the self-hosted runner's machine) and posts the result as a PR
-# comment. The review script is NOT in this repository: it is the shared copy
-# in E:\claudecodedocker\scripts\claude_review.py on the runner's PC
-# (github.com/grosuionutandrei/claudecodedocker). To use another location,
-# set the repository variable CLAUDE_REVIEW_SCRIPT.
+# Reviews each pull request with Claude Code running in Docker and posts the
+# result as PR comments (a general review and a security review).
+#
+# Runs on the self-hosted Linux runner CONTAINER (github-runner service in
+# github.com/grosuionutandrei/claudecodedocker). That container provides:
+#   CLAUDE_REVIEW_SCRIPT  the shared review script, mounted read-only
+#                         (/claude-scripts/claude_review.py); not in this repo
+#   CLAUDE_API_URL        http://claude-bg:8080, the Claude container
+#   CLAUDE_API_TOKEN      only if claude-bg was started with a token
+# so this workflow sets none of them.
 
 on:
   pull_request:
@@ -25,58 +29,40 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, claude-docker]
     timeout-minutes: 25   # two Claude calls: review + security
     env:
-      CLAUDE_REVIEW_SCRIPT: ${{ vars.CLAUDE_REVIEW_SCRIPT || 'E:\claudecodedocker\scripts\claude_review.py' }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          # Windows self-hosted runner: skip the temporary HOME/.gitconfig copy.
-          # Deleting it fails with "EBUSY: resource busy or locked" when
-          # antivirus is still scanning it. Not needed: the runner runs as the
-          # same user that owns the work folder.
-          set-safe-directory: false
+          fetch-depth: 0   # full history, so base...head can be compared
+
+      - name: Check the review script and the Claude container
+        shell: bash
+        run: |
+          script="${CLAUDE_REVIEW_SCRIPT:-/claude-scripts/claude_review.py}"
+          test -f "$script" || { echo "::error::Review script not found: $script (is this the github-runner container from claudecodedocker?)"; exit 1; }
+          python3 - <<'PY'
+          import os, urllib.request
+          url = os.environ.get("CLAUDE_API_URL", "http://claude-bg:8080").rstrip("/") + "/health"
+          headers = {"Authorization": "Bearer " + os.environ.get("CLAUDE_API_TOKEN", "")}
+          try:
+              print(urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30).read().decode())
+          except Exception as err:
+              raise SystemExit(f"::error::Claude API not reachable at {url}: {err}")
+          PY
 
       - name: Review the diff with Claude
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CLAUDE_API_URL: ${{ vars.CLAUDE_API_URL || 'http://localhost:8080' }}
-          CLAUDE_API_TOKEN: ${{ secrets.CLAUDE_API_TOKEN }}
-          PYTHONIOENCODING: utf-8
-        shell: python
-        run: |
-          import os, subprocess, sys
-          script = os.environ["CLAUDE_REVIEW_SCRIPT"]
-          if not os.path.isfile(script):
-              sys.exit(f"Shared review script not found: {script} (clone github.com/grosuionutandrei/claudecodedocker there, or set the CLAUDE_REVIEW_SCRIPT variable)")
-          sys.exit(subprocess.call([
-              sys.executable, script,
-              "--base", os.environ["BASE_SHA"],
-              "--head", os.environ["HEAD_SHA"],
-          ]))
+        shell: bash
+        run: python3 "${CLAUDE_REVIEW_SCRIPT:-/claude-scripts/claude_review.py}" --base "$BASE_SHA" --head "$HEAD_SHA"
 
       # Second comment on the PR, focused on security only. Runs even if the
       # general review step failed (but not when the job is cancelled).
       - name: Security review of the diff with Claude
         if: success() || failure()
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CLAUDE_API_URL: ${{ vars.CLAUDE_API_URL || 'http://localhost:8080' }}
-          CLAUDE_API_TOKEN: ${{ secrets.CLAUDE_API_TOKEN }}
-          PYTHONIOENCODING: utf-8
-        shell: python
-        run: |
-          import os, subprocess, sys
-          sys.exit(subprocess.call([
-              sys.executable, os.environ["CLAUDE_REVIEW_SCRIPT"], "--mode", "security",
-              "--base", os.environ["BASE_SHA"],
-              "--head", os.environ["HEAD_SHA"],
-          ]))
+        shell: bash
+        run: python3 "${CLAUDE_REVIEW_SCRIPT:-/claude-scripts/claude_review.py}" --mode security --base "$BASE_SHA" --head "$HEAD_SHA"
