@@ -12,6 +12,8 @@ also be run by hand:
 Environment (all optional when --dry-run):
     CLAUDE_API_URL      default http://localhost:8080
     CLAUDE_API_TOKEN    only if the container was started with a token
+    CLAUDE_CALLER       name sent as X-Caller, for GET /usage per caller
+                        (default: GITHUB_REPOSITORY, else CI_PROJECT_PATH)
     GITHUB_TOKEN        token allowed to comment on pull requests
     GITHUB_REPOSITORY   owner/repo                (set by GitHub Actions)
     PR_NUMBER           pull request number       (set by the workflow)
@@ -58,9 +60,19 @@ def get_diff(base: str, head: str, max_chars: int) -> tuple[str, bool]:
     return diff[:max_chars] + "\n\n[... diff truncated ...]\n", True
 
 
+def caller_name() -> str:
+    """Who is calling, sent as X-Caller so the server can count usage per caller."""
+    return (
+        os.environ.get("CLAUDE_CALLER")
+        or os.environ.get("GITHUB_REPOSITORY")   # GitHub Actions: owner/repo
+        or os.environ.get("CI_PROJECT_PATH")     # GitLab CI: group/project
+        or "claude_review"
+    )
+
+
 def ask_claude(api_url: str, prompt: str, diff: str, token: str | None, timeout: int) -> str:
     body = json.dumps({"prompt": prompt, "input": diff}).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "X-Caller": caller_name()}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(f"{api_url.rstrip('/')}/ask", data=body, headers=headers, method="POST")
