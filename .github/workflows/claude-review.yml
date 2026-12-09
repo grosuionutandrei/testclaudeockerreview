@@ -56,13 +56,16 @@ jobs:
               raise SystemExit(f"::error::Claude API not reachable at {url}: {err}")
           PY
 
+      # --inline: a PR review with one comment per finding on the changed line
+      # ("Apply suggestion" for one-line fixes); findings outside the diff go
+      # into the review summary. Re-runs replace the previous inline comments.
       - name: Review the diff with Claude
         shell: bash
-        run: python3 "${CLAUDE_REVIEW_SCRIPT:-/claude-scripts/claude_review.py}" --base "$BASE_SHA" --head "$HEAD_SHA"
+        run: python3 "${CLAUDE_REVIEW_SCRIPT:-/claude-scripts/claude_review.py}" --inline --base "$BASE_SHA" --head "$HEAD_SHA"
 
-      # Second comment on the PR, focused on security only. Runs even if the
-      # general review step failed (but not when the job is cancelled).
+      # Second review, focused on security only. Runs even if the general
+      # review step failed (but not when the job is cancelled).
       - name: Security review of the diff with Claude
         if: success() || failure()
         shell: bash
-        run: python3 "${CLAUDE_REVIEW_SCRIPT:-/claude-scripts/claude_review.py}" --mode security --base "$BASE_SHA" --head "$HEAD_SHA"
+        run: python3 "${CLAUDE_REVIEW_SCRIPT:-/claude-scripts/claude_review.py}" --inline --mode security --base "$BASE_SHA" --head "$HEAD_SHA"
