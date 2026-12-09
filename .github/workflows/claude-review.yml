@@ -23,7 +23,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft
     runs-on: self-hosted
-    timeout-minutes: 15
+    timeout-minutes: 25   # two Claude calls: review + security
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +48,27 @@ jobs:
           import os, subprocess, sys
           sys.exit(subprocess.call([
               sys.executable, "scripts/claude_review.py",
+              "--base", os.environ["BASE_SHA"],
+              "--head", os.environ["HEAD_SHA"],
+          ]))
+
+      # Second comment on the PR, focused on security only. Runs even if the
+      # general review step failed (but not when the job is cancelled).
+      - name: Security review of the diff with Claude
+        if: success() || failure()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CLAUDE_API_URL: ${{ vars.CLAUDE_API_URL || 'http://localhost:8080' }}
+          CLAUDE_API_TOKEN: ${{ secrets.CLAUDE_API_TOKEN }}
+          PYTHONIOENCODING: utf-8
+        shell: python
+        run: |
+          import os, subprocess, sys
+          sys.exit(subprocess.call([
+              sys.executable, "scripts/claude_review.py", "--mode", "security",
               "--base", os.environ["BASE_SHA"],
               "--head", os.environ["HEAD_SHA"],
           ]))
