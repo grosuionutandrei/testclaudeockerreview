@@ -2,7 +2,10 @@ name: Claude review
 
 # Reviews each pull request with Claude Code running in Docker (the claude-bg
 # container on the self-hosted runner's machine) and posts the result as a PR
-# comment. See scripts/claude_review.py.
+# comment. The review script is NOT in this repository: it is the shared copy
+# in E:\claudecodedocker\scripts\claude_review.py on the runner's PC
+# (github.com/grosuionutandrei/claudecodedocker). To use another location,
+# set the repository variable CLAUDE_REVIEW_SCRIPT.
 
 on:
   pull_request:
@@ -24,6 +27,8 @@ jobs:
       !github.event.pull_request.draft
     runs-on: self-hosted
     timeout-minutes: 25   # two Claude calls: review + security
+    env:
+      CLAUDE_REVIEW_SCRIPT: ${{ vars.CLAUDE_REVIEW_SCRIPT || 'E:\claudecodedocker\scripts\claude_review.py' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,8 +51,11 @@ jobs:
         shell: python
         run: |
           import os, subprocess, sys
+          script = os.environ["CLAUDE_REVIEW_SCRIPT"]
+          if not os.path.isfile(script):
+              sys.exit(f"Shared review script not found: {script} (clone github.com/grosuionutandrei/claudecodedocker there, or set the CLAUDE_REVIEW_SCRIPT variable)")
           sys.exit(subprocess.call([
-              sys.executable, "scripts/claude_review.py",
+              sys.executable, script,
               "--base", os.environ["BASE_SHA"],
               "--head", os.environ["HEAD_SHA"],
           ]))
@@ -68,7 +76,7 @@ jobs:
         run: |
           import os, subprocess, sys
           sys.exit(subprocess.call([
-              sys.executable, "scripts/claude_review.py", "--mode", "security",
+              sys.executable, os.environ["CLAUDE_REVIEW_SCRIPT"], "--mode", "security",
               "--base", os.environ["BASE_SHA"],
               "--head", os.environ["HEAD_SHA"],
           ]))
